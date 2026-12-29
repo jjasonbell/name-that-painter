@@ -35,7 +35,13 @@
   .go { padding: .8rem 1.2rem; border: 0; border-radius: 8px; background: var(--accent); color: #fff; font-size: 1rem; font-weight: 600; cursor: pointer; width: 100%; margin-bottom: .55rem; }
   .go.alt { background: var(--card); color: var(--accent); border: 1px solid var(--border); }
   .go:disabled { opacity: .5; cursor: default; }
-  .ask { margin: .2rem 0 .5rem; font-size: .92rem; } .ask span { color: var(--muted); }
+  .ask { margin: .2rem 0 .5rem; font-size: .92rem; display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap; } .ask b { color: var(--ink); } .ask span { color: var(--muted); }
+  .buzz { padding: .35rem .75rem; border: 1.5px solid var(--accent); border-radius: 999px; background: var(--card); color: var(--accent); font-size: .82rem; font-weight: 700; cursor: pointer; white-space: nowrap; }
+  .buzz:hover:enabled, .buzz:focus-visible { background: var(--accent); color: #fff; }
+  .buzz.on { background: var(--gold-soft); border-color: var(--gold); color: var(--gold); cursor: default; }
+  .buzz:disabled:not(.on) { opacity: .45; cursor: default; }
+  .round.paused .bar div { background: var(--accent); }
+  .round.paused .prize { color: var(--accent); }
   .names { display: grid; grid-template-columns: 1fr 1fr; gap: .35rem; margin-bottom: .6rem; }
   .name { padding: .45rem .6rem; min-height: 2.4rem; text-align: left; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--ink); font-size: .86rem; line-height: 1.2; cursor: pointer; }
   .name:hover:enabled, .name:focus-visible { border-color: var(--accent); background: var(--accent-soft); }
@@ -101,7 +107,7 @@
 <script>
 (() => {
   const { works, artists, movements } = window.DECK;
-  const ROUNDS = 3, FIRST = Math.max(...works.map(w => w.tier)), TIERS = Math.max(FIRST, ...works.map(w => w.again?.tier || 0)), STEP = 16, LAST = 5;
+  const ROUNDS = 3, FIRST = Math.max(...works.map(w => w.tier)), TIERS = FIRST, STEP = 16, LAST = 5;  // second-look tiers (31-40) set aside for now
   // Every stage costs the same 16 points, but the picture stages go by faster. The last one waits.
   const SECS = [4, 4, 4, 10, 10];
   const NEED = 2;  // paintings to get right, besides the points, so one lucky guess can't pass a tier
@@ -136,7 +142,7 @@
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   
-  let tier, set, n, total, log, w, clue, prize, state, timer, options, settled, fell, isNew, quietUntil = 0;
+  let tier, set, n, total, log, w, clue, prize, state, timer, options, settled, fell, isNew, quietUntil = 0, buzzed = false, paused = false;
 
   const stop = () => { clearInterval(timer); timer = null; };
   const showHud = () => hud.textContent = `Tier ${tier} · ${n + 1} of ${ROUNDS} · ${total} of ${goal()} points`;
@@ -190,7 +196,14 @@
   // Paintings carry their own tier; an artist's `first` is the earliest of theirs.
   function deal() {
     const seen = getSeen(), here = shuffle(works.filter(x => (again() ? x.again?.tier : x.tier) === tier)), out = [];
-    for (const x of here.sort((a, b) => seen.indexOf(a.big) - seen.indexOf(b.big)))  // unseen first, then longest ago
+    const seenSet = new Set(seen), hereIds = new Set(here.map(x => x.big));
+    const last = new Set(seen.filter(id => hereIds.has(id)).slice(-ROUNDS));
+    const order = [
+      ...here.filter(x => !seenSet.has(x.big)),
+      ...here.filter(x => seenSet.has(x.big) && !last.has(x.big)),
+      ...here.filter(x => last.has(x.big)),
+    ];
+    for (const x of order)
       if (out.length < ROUNDS && !out.some(y => y.slug === x.slug)) out.push(x);
     return out;
   }
@@ -228,7 +241,7 @@
 
   function round() {
     document.body.classList.add("playing");
-    stop(); w = set[n]; clue = 0; prize = 100; state = "loading"; showHud();
+    stop(); w = set[n]; clue = 0; prize = 100; state = "loading"; buzzed = paused = false; showHud();
     options = lineup();
     main.innerHTML = `<div class="play round"><div><div class="view" id="view"><img id="art" class="still" alt="Painting, partly revealed"><div class="tip" id="tip" hidden></div></div></div>
       <div class="side"><div class="prize"><span id="prize">100</span> <small>points</small> <small class="soon" id="soon"></small></div><div class="bar"><div id="bar"></div></div>
@@ -291,11 +304,22 @@
     tip(); meter();
   }
   function meter() { $("prize").textContent = Math.round(prize); $("bar").style.width = prize + "%";
-    $("soon").textContent = state !== "look" ? "" : clue === LAST ? "No more clues" : `Next clue in ${Math.max(1, Math.ceil((prize - 100 + STEP * (clue + 1)) / STEP * secs(clue) + [0, 1, 2].filter(i => i > clue).reduce((a, i) => a + secs(i), 0) - 1e-6))}s`; }
+    $("soon").textContent = state !== "look" ? "" : paused ? "Paused" : clue === LAST ? "No more clues" : `Next clue in ${Math.max(1, Math.ceil((prize - 100 + STEP * (clue + 1)) / STEP * secs(clue) + [0, 1, 2].filter(i => i > clue).reduce((a, i) => a + secs(i), 0) - 1e-6))}s`; }
+
+  function buzz() {
+    if (state !== "look" || buzzed || clue === LAST) return;
+    stop(); buzzed = paused = true;
+    const r = main.querySelector(".round"); if (r) r.classList.add("paused");
+    const b = $("buzz"); if (b) { b.classList.add("on"); b.disabled = true; b.textContent = "Paused"; }
+    meter();
+  }
+  addEventListener("keydown", e => {
+    if (e.code === "Space" && state === "look" && !buzzed && clue < LAST) { e.preventDefault(); buzz(); }
+  });
 
   function reveal(to) {
     clue = Math.min(LAST, to); prize = Math.min(prize, 100 - STEP * clue);
-    if (clue === LAST) stop();
+    if (clue === LAST) { stop(); const b = $("buzz"); if (b && !paused) b.disabled = true; }
     paint(); panel(); size();
   }
 
@@ -311,7 +335,8 @@
   function panel() {
     const p = $("panel");
     if (!p.querySelector(".names")) {
-      p.innerHTML = `<p class="ask"><b>Who painted it?</b> <span id="count"></span></p><div class="names">${options.map(o => `<button class="name">${esc(o.name)}</button>`).join("")}</div>`;
+      p.innerHTML = `<p class="ask"><span><b>Who painted it?</b> <span id="count"></span></span><button class="buzz" id="buzz" type="button" title="Freeze the clock once to find the name (Space)">Buzz in</button></p><div class="names">${options.map(o => `<button class="name">${esc(o.name)}</button>`).join("")}</div>`;
+      $("buzz").onclick = buzz;
       p.querySelectorAll(".name").forEach((b, i) => b.onclick = () => { if (state === "look" && performance.now() > quietUntil) finish(options[i].slug === w.slug, options[i].name, options[i].slug); });
     }
     let moved = false;
@@ -321,7 +346,8 @@
   }
 
   function finish(ok, said, slug) {
-    stop(); state = "done"; addSeen(w.big);
+    stop(); state = "done"; paused = false; addSeen(w.big);
+    const r = main.querySelector(".round"); if (r) r.classList.remove("paused");
     if (said && !ok) addMix(w, slug);
     const got = ok ? Math.round(prize) : 0;
     total += got; log.push({ w, got, clue });
