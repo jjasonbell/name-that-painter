@@ -38,8 +38,7 @@
   .ask { margin: .2rem 0 .5rem; font-size: .92rem; display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap; } .ask b { color: var(--ink); } .ask span { color: var(--muted); }
   .buzz { padding: .35rem .75rem; border: 1.5px solid var(--accent); border-radius: 999px; background: var(--card); color: var(--accent); font-size: .82rem; font-weight: 700; cursor: pointer; white-space: nowrap; }
   .buzz:hover:enabled, .buzz:focus-visible { background: var(--accent); color: #fff; }
-  .buzz.on { background: var(--gold-soft); border-color: var(--gold); color: var(--gold); cursor: default; }
-  .buzz:disabled:not(.on) { opacity: .45; cursor: default; }
+  .buzz[hidden] { display: none; }
   .round.paused .bar div { background: var(--accent); }
   .round.paused .prize { color: var(--accent); }
   .names { display: grid; grid-template-columns: 1fr 1fr; gap: .35rem; margin-bottom: .6rem; }
@@ -129,7 +128,7 @@
     [38, 200, [14, 14, 14, 8, 6, 4], 7, 2],
   ];
   const rule = () => RULES.filter(r => r[0] <= tier).pop(), goal = () => rule()[1], left = () => rule()[2];
-  const again = () => tier > FIRST, secs = i => SECS[i] / (rule()[4] || 1), spot = () => again() ? w.again : w;
+  const again = () => tier > FIRST, secs = i => SECS[i] / (rule()[4] || 1);
   // Wrong names are drawn from this many artists: more artists, closer matches.
   const CANDIDATES = Array.from({ length: TIERS }, (_, i) => Math.round(24 + 176 * Math.min(1, i / (FIRST - 1)) ** 1.3));
   const ZOOM = 7;  // how close the picture starts; it widens smoothly through the first three stages
@@ -142,7 +141,7 @@
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   
-  let tier, set, n, total, log, w, clue, prize, state, timer, options, settled, fell, isNew, quietUntil = 0, buzzed = false, paused = false;
+  let tier, set, n, total, log, w, focus, clue, prize, state, timer, options, settled, fell, isNew, quietUntil = 0, buzzed = false, pauseUntil = 0;
 
   const stop = () => { clearInterval(timer); timer = null; };
   const showHud = () => hud.textContent = `Tier ${tier} · ${n + 1} of ${ROUNDS} · ${total} of ${goal()} points`;
@@ -239,9 +238,21 @@
     return shuffle(set).map(([s, out]) => ({ slug: s, name: artists[s].name, out }));
   }
 
+  // Pick the opening zoom spot. First time seeing a work uses its curated detail; revisits switch to
+  // the alternate spot (when available) or shift to a nearby angle so it doesn't start on the same patch.
+  function pickSpot(x) {
+    const clamp = v => Math.min(.88, Math.max(.12, v));
+    const jitter = (v, r) => clamp(v + (Math.random() * 2 - 1) * r);
+    if (again() && x.again) return { fx: x.again.fx, fy: x.again.fy };
+    if (!getSeen().includes(x.big)) return { fx: x.fx, fy: x.fy };
+    if (x.again && Math.random() < .65) return { fx: jitter(x.again.fx, .08), fy: jitter(x.again.fy, .08) };
+    const ang = Math.random() * Math.PI * 2, dist = .10 + Math.random() * .14;
+    return { fx: clamp(x.fx + Math.cos(ang) * dist), fy: clamp(x.fy + Math.sin(ang) * dist) };
+  }
+
   function round() {
     document.body.classList.add("playing");
-    stop(); w = set[n]; clue = 0; prize = 100; state = "loading"; buzzed = paused = false; showHud();
+    stop(); w = set[n]; focus = pickSpot(w); clue = 0; prize = 100; state = "loading"; buzzed = false; pauseUntil = 0; showHud();
     options = lineup();
     main.innerHTML = `<div class="play round"><div><div class="view" id="view"><img id="art" class="still" alt="Painting, partly revealed"><div class="tip" id="tip" hidden></div></div></div>
       <div class="side"><div class="prize"><span id="prize">100</span> <small>points</small> <small class="soon" id="soon"></small></div><div class="bar"><div id="bar"></div></div>
@@ -284,7 +295,7 @@
     if (state !== "done" && calm.matches) out = Math.min(1, clue / 2);  // steps instead, for people who ask for less motion
     const z = ZOOM * (fit / ZOOM) ** out;
     const at = (frame, full, f) => full * z > frame ? -f * (full * z - frame) : (frame - full * z) / 2;
-    img.style.transform = `translate(${at(parseFloat(v.style.width), parseFloat(img.style.width), spot().fx)}px, ${top + at(parseFloat(v.style.height) - top, parseFloat(img.style.height), spot().fy)}px) scale(${z})`;
+    img.style.transform = `translate(${at(parseFloat(v.style.width), parseFloat(img.style.width), focus.fx)}px, ${top + at(parseFloat(v.style.height) - top, parseFloat(img.style.height), focus.fy)}px) scale(${z})`;
   }
   function tip() {
     const t = $("tip"); if (!t) return;
@@ -304,13 +315,13 @@
     tip(); meter();
   }
   function meter() { $("prize").textContent = Math.round(prize); $("bar").style.width = prize + "%";
-    $("soon").textContent = state !== "look" ? "" : paused ? "Paused" : clue === LAST ? "No more clues" : `Next clue in ${Math.max(1, Math.ceil((prize - 100 + STEP * (clue + 1)) / STEP * secs(clue) + [0, 1, 2].filter(i => i > clue).reduce((a, i) => a + secs(i), 0) - 1e-6))}s`; }
+    $("soon").textContent = state !== "look" ? "" : pauseUntil ? `Paused · ${Math.max(1, Math.ceil((pauseUntil - performance.now()) / 1000))}s` : clue === LAST ? "No more clues" : `Next clue in ${Math.max(1, Math.ceil((prize - 100 + STEP * (clue + 1)) / STEP * secs(clue) + [0, 1, 2].filter(i => i > clue).reduce((a, i) => a + secs(i), 0) - 1e-6))}s`; }
 
   function buzz() {
     if (state !== "look" || buzzed || clue === LAST) return;
-    stop(); buzzed = paused = true;
+    buzzed = true; pauseUntil = performance.now() + 3000;
     const r = main.querySelector(".round"); if (r) r.classList.add("paused");
-    const b = $("buzz"); if (b) { b.classList.add("on"); b.disabled = true; b.textContent = "Paused"; }
+    const b = $("buzz"); if (b) b.hidden = true;
     meter();
   }
   addEventListener("keydown", e => {
@@ -319,12 +330,17 @@
 
   function reveal(to) {
     clue = Math.min(LAST, to); prize = Math.min(prize, 100 - STEP * clue);
-    if (clue === LAST) { stop(); const b = $("buzz"); if (b && !paused) b.disabled = true; }
+    if (clue === LAST) { stop(); const b = $("buzz"); if (b) b.hidden = true; }
     paint(); panel(); size();
   }
 
   // Runs ten times a second; browsers slow it in hidden tabs, which only helps the player.
   function tick() {
+    if (pauseUntil) {
+      if (performance.now() < pauseUntil) { meter(); return; }
+      pauseUntil = 0;
+      const r = main.querySelector(".round"); if (r) r.classList.remove("paused");
+    }
     prize = Math.max(100 - STEP * LAST, prize - STEP / secs(clue) / 10);
     const c = Math.min(LAST, Math.floor((100 - prize) / STEP + 1e-6));
     if (c > clue) reveal(c); else { meter(); zoom(); }
@@ -335,18 +351,18 @@
   function panel() {
     const p = $("panel");
     if (!p.querySelector(".names")) {
-      p.innerHTML = `<p class="ask"><span><b>Who painted it?</b> <span id="count"></span></span><button class="buzz" id="buzz" type="button" title="Freeze the clock once to find the name (Space)">Buzz in</button></p><div class="names">${options.map(o => `<button class="name">${esc(o.name)}</button>`).join("")}</div>`;
+      p.innerHTML = `<p class="ask"><span><b>Who painted it?</b> <span id="count"></span></span><button class="buzz" id="buzz" type="button" title="Freeze the clock once to find the name (Space)">Pause</button></p><div class="names">${options.map(o => `<button class="name">${esc(o.name)}</button>`).join("")}</div>`;
       $("buzz").onclick = buzz;
       p.querySelectorAll(".name").forEach((b, i) => b.onclick = () => { if (state === "look" && performance.now() > quietUntil) finish(options[i].slug === w.slug, options[i].name, options[i].slug); });
     }
     let moved = false;
     p.querySelectorAll(".name").forEach((b, i) => { const out = options[i].out <= clue; if (out && !b.hidden) moved = b.hidden = b.disabled = true; });
     if (moved) { quietUntil = performance.now() + 500; size(); }
-    $("count").textContent = `${left()[clue]} names left. One guess.`;
+    $("count").textContent = `${left()[clue]} names left.`;
   }
 
   function finish(ok, said, slug) {
-    stop(); state = "done"; paused = false; addSeen(w.big);
+    stop(); state = "done"; pauseUntil = 0; addSeen(w.big);
     const r = main.querySelector(".round"); if (r) r.classList.remove("paused");
     if (said && !ok) addMix(w, slug);
     const got = ok ? Math.round(prize) : 0;
