@@ -2,7 +2,7 @@
 <!--
 # Name That Painter — Guess the Artist from a Close-Up
 
-**Short Answer:** A free browser game in the spirit of "Name That Tune". Each painting starts as a tight detail and gives up easier clues, and sixteen possible names shrink to four, while the prize falls. Score 100 across three paintings to move up a tier.
+**Short Answer:** A free browser game in the spirit of "Name That Tune". Each painting starts as a tight detail and gives up easier clues, and up to fourteen possible names shrink to a few, while the prize falls. Score 100 across three paintings to move up a tier.
 -->
 <html lang="en">
 <head>
@@ -16,6 +16,7 @@
   @media (max-width: 760px) { .play { grid-template-columns: minmax(0, 1fr); gap: 1rem; }  }
   .view { position: relative; overflow: hidden; transition: height .4s ease; border-radius: 6px; margin: 0 auto; background: #ddd6c7; box-shadow: 0 8px 24px rgba(24,23,21,.2); }
   .view img { position: absolute; left: 0; top: 0; max-width: none; transform-origin: 0 0; display: block; transition: transform .12s linear; will-change: transform; }
+  .view img.whole { transition-duration: .4s; transition-timing-function: ease; }
   .view img.still { transition: none; }
   @media (prefers-reduced-motion: reduce) { .view, .view img { transition: none; } }
   .prize { font: 700 3.2rem/1 Georgia, serif; font-variant-numeric: tabular-nums; }
@@ -79,7 +80,10 @@
     .foot { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; display: flex; gap: .6rem; align-items: center; padding: .6rem 1.25rem calc(.6rem + env(safe-area-inset-bottom)); background: var(--card); border-top: 1px solid var(--border); }
     .foot .result { flex: 1; margin: 0; padding: .5rem .7rem; font-size: .88rem; line-height: 1.25; } .foot .result p { margin: 0; font-size: .88rem; } .foot .go { width: auto; margin: 0; padding: .7rem .9rem; font-size: .92rem; white-space: nowrap; }
     .cards { padding-bottom: 5rem; } .play > div:first-child { margin: 0 calc(50% - 50vw); } .view { border-radius: 0; }
-    .play .clues { font-size: .86rem; line-height: 1.3; min-height: 4.7rem; } .play .clues:empty { min-height: 0; } .playing .bar { margin: .3rem 0 .5rem; } .side .prize { font-size: 1.7rem; }
+    /* Points, then the picture with the clues across its top edge, then the names right under it. */
+    .round { gap: 0; } .round .side { display: contents; } .round > div:first-child { grid-area: 3 / 1; } .round .prize { grid-area: 1 / 1; font-size: 1.5rem; } .round .bar { grid-area: 2 / 1; margin: .25rem 0 .4rem; height: 6px; } .round #panel { grid-area: 4 / 1; margin-top: .45rem; }
+    .round .clues { grid-area: 3 / 1; align-self: start; z-index: 1; min-height: 0; margin: 0 calc(50% - 50vw); padding: .4rem 1.25rem; background: #fdfcf8; color: #24211c; font-size: .86rem; line-height: 1.3; }
+    .round .clues:not(.facts) { opacity: 0; pointer-events: none; } .round .clues li:first-child { display: none; } .round .ask { margin: 0 0 .35rem; }
     .pair { gap: .8rem; } .pair.stack { flex-direction: column; align-items: center; } .studio h1 { font-size: 1.2rem; margin-bottom: .6rem; } .studio .foot { margin: 0; max-width: none; } .studio .two { grid-template-columns: 1fr; }
     .names { gap: .25rem; } .name { min-height: 2.1rem; padding: .25rem .5rem; font-size: .8rem; }
   }
@@ -109,14 +113,14 @@
     [4, 100, [8, 8, 8, 5, 3, 2], 9],
     [7, 110, [10, 10, 10, 6, 4, 3], 8],
     [11, 120, [12, 12, 12, 8, 5, 3], 8],
-    [15, 130, [16, 16, 16, 8, 6, 4], 8],
-    [19, 140, [16, 16, 16, 8, 6, 4], 7],
-    [23, 150, [16, 16, 16, 8, 6, 4], 7],
-    [27, 160, [16, 16, 16, 8, 6, 4], 7],
+    [15, 130, [14, 14, 14, 8, 6, 4], 8],
+    [19, 140, [14, 14, 14, 8, 6, 4], 7],
+    [23, 150, [14, 14, 14, 8, 6, 4], 7],
+    [27, 160, [14, 14, 14, 8, 6, 4], 7],
     // Second look: well-known paintings return with another detail, vaguer clues and a faster clock.
-    [31, 170, [16, 16, 16, 8, 6, 4], 7, 1.35],
-    [35, 185, [16, 16, 16, 8, 6, 4], 7, 1.6],
-    [38, 200, [16, 16, 16, 8, 6, 4], 7, 2],
+    [31, 170, [14, 14, 14, 8, 6, 4], 7, 1.35],
+    [35, 185, [14, 14, 14, 8, 6, 4], 7, 1.6],
+    [38, 200, [14, 14, 14, 8, 6, 4], 7, 2],
   ];
   const rule = () => RULES.filter(r => r[0] <= tier).pop(), goal = () => rule()[1], left = () => rule()[2];
   const again = () => tier > FIRST, secs = i => SECS[i] / (rule()[4] || 1), spot = () => again() ? w.again : w;
@@ -160,7 +164,7 @@
   // First-time players get a label on the picture whenever a clue appears.
   const TAUGHT = "painter_taught_v1";
   const taught = () => { try { return !!localStorage.getItem(TAUGHT); } catch { return true; } };
-  const TIPS = ["The view widens, then clues appear on their own", "", "", "New clue below: date and country. Some names are out", "New clue below: about the artist", "Last chance. The clock has stopped"];
+  const TIPS = ["The view widens, then clues appear on their own", "", "", "New clue: date and country. Some names are out", "New clue: about the artist", "Last chance. The clock has stopped"];
 
   function intro() {
     document.body.classList.remove("playing");
@@ -226,7 +230,7 @@
     document.body.classList.add("playing");
     stop(); w = set[n]; clue = 0; prize = 100; state = "loading"; showHud();
     options = lineup();
-    main.innerHTML = `<div class="play"><div><div class="view" id="view"><img id="art" class="still" alt="Painting, partly revealed"><div class="tip" id="tip" hidden></div></div></div>
+    main.innerHTML = `<div class="play round"><div><div class="view" id="view"><img id="art" class="still" alt="Painting, partly revealed"><div class="tip" id="tip" hidden></div></div></div>
       <div class="side"><div class="prize"><span id="prize">100</span> <small>points</small> <small class="soon" id="soon"></small></div><div class="bar"><div id="bar"></div></div>
       <ul class="clues" id="clues" aria-live="polite"></ul><div id="panel"></div></div></div><section class="cards" id="cards" aria-label="About the artist"></section>`;
     size();
@@ -239,30 +243,35 @@
     if (set[n + 1]) new Image().src = set[n + 1].big;
   }
 
-  // On phones the picture is always as wide as the screen. While a round is on, its frame takes the height the
-  // names leave free; afterwards it shows the whole painting. On larger screens the frame fits the painting.
+  // The picture widens until the whole painting shows, and stays that way. On phones the frame is as wide as the
+  // screen and takes all the height the names leave free; the painting is scaled to fit it. On larger screens the
+  // frame has the painting's own shape.
+  let fit = 1;  // scale at which the whole painting fits the frame, relative to the img element's size
+  // On phones the written clues cover the top of the frame, so the painting sits below them.
+  const strip = () => innerWidth <= 760 && state === "look" && clue >= FACTS ? $("clues").offsetHeight : 0;
   function size() {
     const v = $("view"); if (!v) return;
-    const phone = innerWidth <= 760, done = state === "done", maxW = v.parentElement.clientWidth;
-    let k = maxW / w.w, maxH = innerHeight * (done ? .5 : .7);
-    if (phone) maxH = done ? w.h * k : Math.min(innerHeight * .6, Math.max(innerHeight * .36, innerHeight - (v.getBoundingClientRect().top + scrollY) - $("panel").closest(".side").offsetHeight - 14));
-    else k = Math.min(k, maxH / w.h);
-    if (phone && clue >= FACTS) maxH = Math.min(maxH, w.h * k);  // no strips above and below wide paintings
-    v.style.width = (phone ? maxW : w.w * k) + "px"; v.style.height = (phone ? maxH : w.h * k) + "px";
+    const phone = innerWidth <= 760, done = state === "done", maxW = v.parentElement.clientWidth, top = v.getBoundingClientRect().top + scrollY;
+    let k = maxW / w.w, W = maxW, H;
+    if (phone) {
+      const free = innerHeight - top - (done ? $("panel").querySelector(".foot").offsetHeight : $("panel").offsetHeight) - 12;
+      H = Math.max(innerHeight * .3, free);
+      fit = Math.min(1, (H - strip()) / (w.h * k));
+      if (done || clue >= FACTS) H = Math.min(H, w.h * k * fit + strip());  // no strips above and below wide paintings
+    } else { k = Math.min(k, (done ? innerHeight * .65 : Math.max(innerHeight * .5, innerHeight - top - 24)) / w.h); W = w.w * k; H = w.h * k; fit = 1; }
+    v.style.width = W + "px"; v.style.height = H + "px";
     const img = $("art"); img.style.width = w.w * k + "px"; img.style.height = w.h * k + "px";
+    img.classList.toggle("whole", done || clue >= FACTS);
     zoom();
   }
   // Everything follows the prize, so the picture and the clock can't drift apart.
   function zoom() {
-    const v = $("view"), img = $("art"), done = state === "done", spent = 100 - prize;
-    let out = done ? 1 : Math.min(1, spent / (STEP * FACTS - 3));  // 0 = closest, 1 = fully widened
-    if (!done && calm.matches) out = Math.min(1, clue / 2);  // steps instead, for people who ask for less motion
-    const z = ZOOM ** (1 - out);
-    // A painting taller than the frame drifts to its top, then its bottom, while the written clues are up.
-    const u = calm.matches || done ? 0 : Math.max(0, Math.min(1, (spent - STEP * FACTS) / (STEP * (LAST - FACTS))));
-    const ease = x => x * x * (3 - 2 * x), fy = u < .25 ? spot().fy * (1 - ease(u / .25)) : u < .85 ? ease((u - .25) / .6) : 1 - .5 * ease((u - .85) / .15);
+    const v = $("view"), img = $("art"), spent = 100 - prize, top = strip();
+    let out = state === "done" ? 1 : Math.min(1, spent / (STEP * FACTS - 3));  // 0 = closest, 1 = the whole painting
+    if (state !== "done" && calm.matches) out = Math.min(1, clue / 2);  // steps instead, for people who ask for less motion
+    const z = ZOOM * (fit / ZOOM) ** out;
     const at = (frame, full, f) => full * z > frame ? -f * (full * z - frame) : (frame - full * z) / 2;
-    img.style.transform = `translate(${at(parseFloat(v.style.width), parseFloat(img.style.width), spot().fx)}px, ${at(parseFloat(v.style.height), parseFloat(img.style.height), fy)}px) scale(${z})`;
+    img.style.transform = `translate(${at(parseFloat(v.style.width), parseFloat(img.style.width), spot().fx)}px, ${top + at(parseFloat(v.style.height) - top, parseFloat(img.style.height), spot().fy)}px) scale(${z})`;
   }
   function tip() {
     const t = $("tip"); if (!t) return;
@@ -277,6 +286,7 @@
     const text = again() ? [, , , `Painted in the ${nth} century.`, `Movement: ${artists[w.slug].movement}.`] : [, , , `${w.date}. Home: ${artists[w.slug].where}.`, artists[w.slug].clue];
     // One line for the stage, then the written clues. The block has a fixed height so the names never jump.
     $("clues").innerHTML = `<li><b>Clue ${Math.max(1, clue - 1)} of ${LABELS.length}:</b> ${esc((again() ? VAGUE : LABELS)[Math.max(0, clue - 2)])}</li>` + text.slice(3, 5).filter((_, i) => i + 3 <= clue).map(t => `<li>${esc(t)}</li>`).join("");
+    $("clues").classList.toggle("facts", clue >= FACTS && state === "look");
     if (clue >= FACTS && state === "look") $("clues").lastElementChild.classList.add("fresh");
     tip(); meter();
   }
@@ -286,7 +296,7 @@
   function reveal(to) {
     clue = Math.min(LAST, to); prize = Math.min(prize, 100 - STEP * clue);
     if (clue === LAST) stop();
-    paint(); panel();
+    paint(); panel(); size();
   }
 
   // Runs ten times a second; browsers slow it in hidden tabs, which only helps the player.
