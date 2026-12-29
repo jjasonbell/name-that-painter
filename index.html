@@ -210,17 +210,28 @@
 
   // Three paintings from the current tier, by different artists, choosing ones not seen lately.
   // Paintings carry their own tier; an artist's `first` is the earliest of theirs.
+  // Loose asymmetric bell-curve sampling centered on the current tier: tight on the harder side (up to +2),
+  // gentler on the easier side (down to -5), favoring unseen paintings and avoiding the last 6 played.
   function deal() {
-    const seen = getSeen(), here = shuffle(works.filter(x => (again() ? x.again?.tier : x.tier) === tier)), out = [];
-    const seenSet = new Set(seen), hereIds = new Set(here.map(x => x.big));
-    const last = new Set(seen.filter(id => hereIds.has(id)).slice(-ROUNDS * 2));  // avoid the last 6 played in this tier
-    const order = [
-      ...here.filter(x => !seenSet.has(x.big)),
-      ...here.filter(x => seenSet.has(x.big) && !last.has(x.big)),
-      ...here.filter(x => last.has(x.big)),
-    ];
-    for (const x of order)
-      if (out.length < ROUNDS && !out.some(y => y.slug === x.slug)) out.push(x);
+    const seen = getSeen(), seenSet = new Set(seen), last = new Set(seen.slice(-ROUNDS * 2));
+    const pool = works.filter(x => {
+      if (again()) return x.again?.tier === tier;
+      const d = x.tier - tier;
+      return d >= -5 && d <= 2;
+    }).map(x => {
+      if (again()) return { x, w: last.has(x.big) ? .05 : seenSet.has(x.big) ? .45 : 1 };
+      const d = x.tier - tier, sigma = d > 0 ? 1.1 : 1.9;
+      const base = Math.exp(-(d * d) / (2 * sigma * sigma));
+      return { x, w: base * (last.has(x.big) ? .05 : seenSet.has(x.big) ? .45 : 1) };
+    });
+    const out = [];
+    while (out.length < ROUNDS && pool.length) {
+      const avail = pool.filter(p => !out.some(y => y.slug === p.x.slug));
+      if (!avail.length) break;
+      let r = Math.random() * avail.reduce((s, p) => s + p.w, 0), pick = avail[avail.length - 1];
+      for (const p of avail) { if ((r -= p.w) <= 0) { pick = p; break; } }
+      out.push(pick.x);
+    }
     return out;
   }
 
