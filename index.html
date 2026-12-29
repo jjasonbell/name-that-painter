@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<!--
+# Name That Painter — Guess the Artist from a Close-Up
+
+**Short Answer:** A free browser game in the spirit of "Name That Tune". Each painting starts as a tight detail and gives up easier clues, and up to fourteen possible names shrink to a few, while the prize falls. Score 100 across three paintings to move up a tier.
+-->
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="robots" content="noindex" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Name That Painter — Close-Up Art Game</title>
+<link rel="stylesheet" href="arcade.css?v=4ebbef57" />
+<style>
+  .play { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(270px, 1fr); gap: 1.5rem; align-items: start; }
+  @media (max-width: 760px) { .play { grid-template-columns: minmax(0, 1fr); gap: 1rem; }  }
+  .view { position: relative; overflow: hidden; transition: height .4s ease; border-radius: 6px; margin: 0 auto; background: #ddd6c7; box-shadow: 0 8px 24px rgba(24,23,21,.2); }
+  .view img { position: absolute; left: 0; top: 0; max-width: none; transform-origin: 0 0; display: block; transition: transform .12s linear; will-change: transform; }
+  .view img.whole { transition-duration: .4s; transition-timing-function: ease; }
+  .view img.still { transition: none; }
+  @media (prefers-reduced-motion: reduce) { .view, .view img { transition: none; } }
+  .prize { font: 700 3.2rem/1 Georgia, serif; font-variant-numeric: tabular-nums; }
+  .tip { position: absolute; left: 50%; bottom: 12px; translate: -50% 0; width: max-content; max-width: 92%; padding: .5rem .9rem; border-radius: 999px; background: #1f1d1a; color: #fff; font-size: .92rem; font-weight: 600; line-height: 1.25; text-align: center; animation: tip 3.6s ease both; pointer-events: none; }
+  .tip[hidden] { display: none; }
+  @keyframes tip { 0% { opacity: 0; transform: translateY(14px); } 9%, 82% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+  .fresh { animation: fresh 2.4s ease both; border-radius: 4px; }
+  @keyframes fresh { 0%, 45% { background: #f3d98b; box-shadow: 0 0 0 5px #f3d98b; } 100% { background: transparent; box-shadow: 0 0 0 5px transparent; } }
+  .prize { display: flex; align-items: center; gap: .45rem; } .prize .soon { margin-left: auto; font-variant-numeric: tabular-nums; }
+  .prize .buzz { margin-left: .25rem; }
+  .prize small { font: 400 .9rem -apple-system, sans-serif; color: var(--muted); }
+  @media (prefers-reduced-motion: reduce) { .tip { animation: none; } .fresh { animation: none; background: #f3d98b; } }
+  .bar { height: 8px; background: var(--border); border-radius: 4px; margin: .6rem 0 1rem; overflow: hidden; }
+  .bar div { height: 100%; background: var(--gold); width: 100%; }
+  .clues { list-style: none; min-height: 7.3rem; font-size: .92rem; line-height: 1.4; } .clues:empty { min-height: 0; }
+  .clues li + li { margin-top: .2rem; }
+  .go { padding: .8rem 1.2rem; border: 0; border-radius: 8px; background: var(--accent); color: #fff; font-size: 1rem; font-weight: 600; cursor: pointer; width: 100%; margin-bottom: .55rem; }
+  .go.alt { background: var(--card); color: var(--accent); border: 1px solid var(--border); }
+  .go:disabled { opacity: .5; cursor: default; }
+  .ask { margin: .2rem 0 .5rem; font-size: .92rem; display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap; } .ask b { color: var(--ink); } .ask span { color: var(--muted); }
+  .buzz { padding: .35rem .75rem; border: 1.5px solid var(--accent); border-radius: 999px; background: var(--card); color: var(--accent); font-size: .82rem; font-weight: 700; cursor: pointer; white-space: nowrap; }
+  .buzz:hover:enabled, .buzz:focus-visible { background: var(--accent); color: #fff; }
+  .buzz[hidden] { display: none; }
+  .buzz-mob { display: none; }
+  @media (max-width: 760px) { .buzz-desk { display: none; } .buzz-mob { display: block; } }
+  .round.paused .bar div { background: var(--accent); }
+  .round.paused .prize { color: var(--accent); }
+  .names { display: grid; grid-template-columns: 1fr 1fr; gap: .35rem; margin-bottom: .6rem; }
+  .name { padding: .45rem .6rem; min-height: 2.4rem; text-align: left; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--ink); font-size: .86rem; line-height: 1.2; cursor: pointer; }
+  .name:hover:enabled, .name:focus-visible { border-color: var(--accent); background: var(--accent-soft); }
+  .name[hidden] { display: none; }
+  .msg { min-height: 1.5em; font-size: .9rem; margin: .4rem 0; color: var(--bad); }
+  .result { padding: 1rem 1.1rem; border-radius: 10px; margin-bottom: .8rem; }
+  .result.good { background: var(--good-bg); } .result.bad { background: var(--bad-bg); }
+  .result p { margin-top: .4rem; font-size: .95rem; }
+  .intro { max-width: 720px; margin: 1rem auto; text-align: center; } .intro h1 { font-size: 2rem; margin-bottom: .5rem; }
+  .intro > p { color: var(--muted); margin-bottom: 1.4rem; } .intro > p + p { margin-top: -.7rem; }
+  .tiers { display: grid; grid-template-columns: repeat(10, 1fr); gap: .4rem; margin: 0 0 1.4rem; } @media (max-width: 600px) { .tiers { grid-template-columns: repeat(5, 1fr); gap: .3rem; } .tiers .tier { padding: .45rem .1rem; font-size: .74rem; } }
+  .tier { padding: .6rem .3rem; border: 2px solid var(--border); border-radius: 10px; background: var(--card); color: var(--ink); font-size: .82rem; line-height: 1.3; cursor: pointer; }
+  .tier b { display: block; font: 400 .98rem Georgia, serif; white-space: nowrap; } .tier[aria-pressed=true] { border-color: var(--accent); background: var(--accent-soft); }
+  .tier:disabled { opacity: .5; cursor: default; }
+  .cards { display: grid; grid-template-columns: repeat(6, 1fr); gap: 1rem; margin: 1.3rem 0 2rem; align-items: start; }
+  .card { background: #fdfcf8; color: #24211c; padding: 1.1rem 1.2rem 1.2rem; border-radius: 2px; box-shadow: 0 1px 2px rgba(24,23,21,.25), 0 6px 16px rgba(24,23,21,.12); font-size: .95rem; line-height: 1.5; animation: hang .45s ease both; }
+  .card:nth-child(2) { animation-delay: .12s; } .card:nth-child(3) { animation-delay: .24s; } .card:nth-child(n+4) { animation-delay: .36s; }
+  @keyframes hang { from { opacity: 0; transform: translateY(10px); } }
+  @media (prefers-reduced-motion: reduce) { .card { animation: none; } }
+  .card h2 { font: 700 1.12rem/1.3 Georgia, serif; margin-bottom: .15rem; } .card .sub { color: #655f54; font-size: .88rem; margin-bottom: .55rem; }
+  .card p + p { margin-top: .5rem; } .card a { color: inherit; }
+  .cards .card { grid-column: span 2; } .cards .card:nth-child(n+4) { grid-column: span 3; }
+  @media (max-width: 900px) { .cards .card:nth-child(n) { grid-column: span 3; } .cards .card:last-child { grid-column: 1 / -1; } }
+  @media (max-width: 600px) { .cards .card:nth-child(n) { grid-column: 1 / -1; } }
+  .start { display: block; max-width: 320px; margin: 0 auto 1.3rem; } .start + .start { margin-top: -.6rem; }
+  .label { margin-top: .5rem; }
+  .studio h1 { font: 400 1.5rem/1.25 Georgia, serif; margin: .2rem 0 .9rem; text-align: center; }
+  .pair { display: flex; gap: 1.2rem; justify-content: center; align-items: flex-start; }
+  .pick { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; } .pick:disabled { cursor: default; }
+  .pick img { display: block; border-radius: 4px; box-shadow: 0 8px 24px rgba(24,23,21,.2); }
+  .pick:hover:enabled img, .pick:focus-visible img { outline: 3px solid var(--accent); outline-offset: 3px; }
+  .pick.is img { outline: 4px solid #4d8a5b; outline-offset: 3px; }
+  .pick span { display: block; margin-top: .6rem; font-size: .9rem; line-height: 1.35; }
+  .leave { display: block; margin: 1rem auto 0; padding: .5rem; border: 0; background: none; color: var(--muted); font-size: .9rem; text-decoration: underline; cursor: pointer; }
+  .view.slow img { transition: transform .9s ease; } @media (prefers-reduced-motion: reduce) { .view.slow img { transition: none; } }
+  .studio .foot { max-width: 720px; margin: 1.2rem auto 0; } .studio .two { grid-template-columns: 1fr 1fr; max-width: 900px; margin-left: auto; margin-right: auto; } .studio .two .card:nth-child(n) { grid-column: auto; }
+  .hints { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; } .hints .go { font-size: .92rem; padding: .7rem .5rem; }
+  .studio .clues { min-height: 0; margin: .3rem 0 .6rem; }
+  @media (max-width: 760px) {
+    .playing .wrap { display: flex; flex-direction: column; padding: 0 1.25rem 1.5rem; min-height: 100vh; }
+    .playing main { order: 1; }
+    .playing header.topbar { order: 2; flex-wrap: nowrap; margin: 1.2rem 0 0; padding: .75rem 0 0; border-bottom: 0; border-top: 1px solid var(--border); }
+    .playing .brand { display: none; } .playing .score-pill { font-size: .74rem; white-space: nowrap; padding: .3rem .65rem; }
+    .play { gap: 0; }
+    .foot { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; display: flex; gap: .6rem; align-items: center; padding: .6rem 1.25rem calc(.6rem + env(safe-area-inset-bottom)); background: var(--card); border-top: 1px solid var(--border); }
+    .foot .result { flex: 1; margin: 0; padding: .5rem .7rem; font-size: .88rem; line-height: 1.25; } .foot .result p { margin: 0; font-size: .88rem; } .foot .go { width: auto; margin: 0; padding: .7rem .9rem; font-size: .92rem; white-space: nowrap; }
+    .cards { padding-bottom: 5rem; } .play > div:first-child { margin: 0 calc(50% - 50vw); } .view { border-radius: 0; }
+    /* Bar flush along the image top, prize number in top-left corner, clues beside it, Pause at bottom-right just above names. */
+    .round { gap: 0; } .round .side { display: contents; }
+    .round .bar { grid-area: 1 / 1; align-self: start; z-index: 3; height: 5px; margin: 0 calc(50% - 50vw); border-radius: 0; background: rgba(24,23,21,.28); }
+    .round > div:first-child { grid-area: 1 / 1; margin-top: 5px; }
+    .round .prize { grid-area: 1 / 1; align-self: start; z-index: 2; margin: 13px 0 0 -.65rem; pointer-events: none; font-size: 1.25rem; gap: .35rem; align-items: flex-start; flex-wrap: nowrap; }
+    .round .prize #prize { background: rgba(24,23,21,.78); color: #fff; padding: .2rem .5rem; border-radius: 6px; line-height: 1.1; box-shadow: 0 2px 8px rgba(0,0,0,.25); }
+    .round.paused .prize #prize { background: var(--accent); color: #fff; }
+    .round .prize .unit { display: none; }
+    .round .prize .soon { margin: 0; font-size: .74rem; line-height: 1.25; color: #fff; background: rgba(24,23,21,.72); padding: .22rem .5rem; border-radius: 6px; max-width: calc(100vw - 85px); box-shadow: 0 2px 8px rgba(0,0,0,.2); }
+    .round .prize .soon:empty { display: none; }
+    .round .prize .soon.is-clue { font-size: .75rem; color: #fff; font-weight: 500; }
+    .round .buzz { position: absolute; right: 10px; bottom: 10px; z-index: 3; pointer-events: auto; margin: 0; padding: .35rem .8rem; font-size: .82rem; background: rgba(255,255,255,.92); border-color: rgba(24,61,93,.65); box-shadow: 0 3px 10px rgba(0,0,0,.25); }
+    .round .clues { display: none; }
+    .round #panel { grid-area: 2 / 1; margin-top: .45rem; }
+    .round .ask { display: none; }
+    .pair { gap: .8rem; } .pair.stack { flex-direction: column; align-items: center; } .studio h1 { font-size: 1.2rem; margin-bottom: .6rem; } .studio .foot { margin: 0; max-width: none; } .studio .two { grid-template-columns: 1fr; }
+    .names { gap: .25rem; } .name { min-height: 2.1rem; padding: .25rem .5rem; font-size: .8rem; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="topbar">
+    <div class="brand-group"><a class="back-link" href="https://cocraft.art">CoCraft</a><span class="brand">Name That Painter</span></div>
+    <div class="score-pill" id="hud"></div>
+  </header>
+  <main id="main"></main>
+</div>
+<script src="deck.js?v=ad9db9e5"></script>
+<script>
+(() => {
+  const { works, artists, movements } = window.DECK;
+  const ROUNDS = 3, FIRST = Math.max(...works.map(w => w.tier)), TIERS = FIRST, STEP = 16, LAST = 5;  // second-look tiers (31-40) set aside for now
+  // Every stage costs the same 16 points, but the picture stages go by faster. The last one waits.
+  const SECS = [4, 4, 4, 10, 10];
+  const NEED = 2;  // paintings to get right, besides the points, so one lucky guess can't pass a tier
+  const MISSES = 2;  // failed tries in a row that send the player down a tier
+  // The rules tighten by tier: [first tier, points to pass, names still in play at each stage, how many of
+  // the closest candidates the late wrong names come from (fewer means more alike), clock speed].
+  const RULES = [
+    [1, 100, [6, 6, 6, 4, 3, 2], 14],
+    [4, 100, [8, 8, 8, 5, 3, 2], 9],
+    [7, 110, [10, 10, 10, 6, 4, 3], 8],
+    [11, 120, [12, 12, 12, 8, 5, 3], 8],
+    [15, 130, [12, 12, 12, 8, 6, 4], 8],
+    [19, 140, [12, 12, 12, 8, 6, 4], 7],
+    [23, 150, [12, 12, 12, 8, 6, 4], 7],
+    [27, 160, [12, 12, 12, 8, 6, 4], 7],
+    // Second look: well-known paintings return with another detail, vaguer clues and a faster clock.
+    [31, 170, [12, 12, 12, 8, 6, 4], 7, 1.35],
+    [35, 185, [12, 12, 12, 8, 6, 4], 7, 1.6],
+    [38, 200, [12, 12, 12, 8, 6, 4], 7, 2],
+  ];
+  const rule = () => RULES.filter(r => r[0] <= tier).pop(), goal = () => rule()[1], left = () => rule()[2];
+  const again = () => tier > FIRST, secs = i => SECS[i] / (rule()[4] || 1);
+  // Wrong names are drawn from this many artists: more artists, closer matches.
+  const CANDIDATES = Array.from({ length: TIERS }, (_, i) => Math.round(24 + 176 * Math.min(1, i / (FIRST - 1)) ** 1.3));
+  const ZOOM = 7;  // how close the picture starts; it widens smoothly through the first three stages
+  const FACTS = 3;  // the stage at which written clues start
+  const LABELS = ["the view is widening", "when and where", "about the artist", "last chance"];
+  const VAGUE = ["the view is widening", "roughly when", "the movement", "last chance"];
+  const calm = matchMedia("(prefers-reduced-motion: reduce)");
+  const main = document.getElementById("main"), hud = document.getElementById("hud");
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  
+  let tier, set, n, total, log, w, focus, clue, prize, state, timer, options, settled, fell, isNew, quietUntil = 0, buzzed = false, pauseUntil = 0;
+
+  const stop = () => { clearInterval(timer); timer = null; };
+  const showHud = () => hud.textContent = `Tier ${tier} · ${n + 1} of ${ROUNDS} · ${total} of ${goal()} points`;
+
+  // The highest open tier, the best score in each, and failed tries in a row at the highest one.
+  // ?tier=31 opens every tier and starts at 31, for trying things out; it never touches real progress.
+  const TRY = Math.min(TIERS, Math.max(0, new URLSearchParams(location.search).get("tier") | 0));
+  const PROG = TRY ? "painter_try_v1" : "painter_tiers_v5";
+  // Where players of the 20-tier and 16-tier versions pick up.
+  const OLD = { painter_tiers_v4: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 16, 18, 20, 22, 24, 26, 28], painter_tiers_v3: [1, 2, 3, 4, 5, 7, 8, 10, 12, 14, 16, 18, 21, 23, 26, 28] };
+  const getProg = () => { let p; try { p = JSON.parse(localStorage.getItem(PROG)); if (TRY) p = { ...p, open: TIERS, misses: 0 }; for (const k in OLD) { const q = !p && JSON.parse(localStorage.getItem(k)); if (q) p = { open: OLD[k][q.open - 1] }; } } catch {} return { open: Math.min(TIERS, Math.max(1, p?.open | 0)), best: p?.best || {}, misses: p?.misses | 0 }; };
+  const setProg = p => { try { localStorage.setItem(PROG, JSON.stringify(p)); } catch {} };
+
+  // Record a pass or a fail once per try. Only the highest open tier counts; replaying earlier ones is free practice.
+  function settle(up) {
+    if (settled) return; settled = true;
+    const prog = getProg();
+    if (tier === prog.open && !TRY) {
+      if (up) { prog.open = Math.min(TIERS, tier + 1); prog.misses = 0; }
+      else if (tier > 1 && ++prog.misses >= MISSES) { prog.open = tier - 1; prog.misses = 0; fell = true; }
+    }
+    setProg(prog);
+  }
+
+  // First-time players get a label on the picture whenever a clue appears.
+  const TAUGHT = "painter_taught_v1";
+  const taught = () => { try { return !!localStorage.getItem(TAUGHT); } catch { return true; } };
+  const TIPS = ["The view widens, then clues appear on their own", "", "", "New clue: date and country. Some names are out", "New clue: about the artist", "Last chance. The clock has stopped"];
+
+  function intro() {
+    document.body.classList.remove("playing");
+    stop(); const prog = getProg(); tier = TRY || prog.open; hud.textContent = `Tier ${tier} of ${TIERS}`;
+    main.innerHTML = `<div class="intro"><h1>How little do you need to see?</h1>
+      <p>You see a tiny detail. Name the painter. New clues appear every few seconds: the view widens, facts show up and wrong names drop out, but the prize falls from 100 points. You get one guess per painting.</p>
+      <p>To pass tier <span id="which"></span>, score <span id="goal"></span> points and get at least ${NEED} of ${ROUNDS} paintings right. Miss twice in a row and you drop down a tier.<span id="extra"></span></p>
+      <button class="go start" id="start"></button>${studioButton("start")}
+      <div class="tiers" role="group" aria-label="Choose a tier">${Array.from({ length: TIERS }, (_, i) => i + 1).map(t => `<button class="tier" data-t="${t}" ${t > prog.open ? "disabled" : ""}><b>Tier ${t}</b>${t > prog.open ? "Locked" : prog.best[t] ? `Best ${prog.best[t]}` : "Open"}</button>`).join("")}</div></div>`;
+    const mark = () => { hud.textContent = `Tier ${tier} of ${TIERS}`; $("which").textContent = tier; $("goal").textContent = goal(); $("extra").textContent = again() ? " Second look: paintings you may have met before, but a different detail, vaguer clues and a faster clock." : ""; $("start").textContent = `Start tier ${tier}`; main.querySelectorAll(".tier").forEach(b => b.setAttribute("aria-pressed", +b.dataset.t === tier)); };
+    main.querySelectorAll(".tier").forEach(b => b.onclick = () => { tier = +b.dataset.t; mark(); });
+    mark();
+    $("start").onclick = begin;
+    if ($("studio")) $("studio").onclick = studio;
+  }
+
+  // Remember recent paintings so repeat games stay fresh.
+  const SEEN = "painter_seen_v1";
+  const getSeen = () => { try { return JSON.parse(localStorage.getItem(SEEN)) || []; } catch { return []; } };
+  const addSeen = id => { try { localStorage.setItem(SEEN, JSON.stringify([...getSeen().filter(x => x !== id), id].slice(-Math.floor(works.length / 2)))); } catch {} };
+
+  // Three paintings from the current tier, by different artists, choosing ones not seen lately.
+  // Paintings carry their own tier; an artist's `first` is the earliest of theirs.
+  function deal() {
+    const seen = getSeen(), here = shuffle(works.filter(x => (again() ? x.again?.tier : x.tier) === tier)), out = [];
+    const seenSet = new Set(seen), hereIds = new Set(here.map(x => x.big));
+    const last = new Set(seen.filter(id => hereIds.has(id)).slice(-ROUNDS));
+    const order = [
+      ...here.filter(x => !seenSet.has(x.big)),
+      ...here.filter(x => seenSet.has(x.big) && !last.has(x.big)),
+      ...here.filter(x => last.has(x.big)),
+    ];
+    for (const x of order)
+      if (out.length < ROUNDS && !out.some(y => y.slug === x.slug)) out.push(x);
+    return out;
+  }
+
+  function begin() {
+    n = 0; total = 0; log = []; settled = fell = false; isNew = !taught();
+    set = deal();
+    round();
+  }
+
+  // The painter plus enough wrong names for this tier. They are drawn from a set of candidates, up to
+  // half from this tier and the next, the rest from earlier ones. More candidates means closer matches, so
+  // CANDIDATES sets how tricky the wrong names are at each tier. Each name gets the stage at
+  // which it drops out (out), so the least likely names go first and the closest matches stay.
+  function lineup() {
+    const a = artists[w.slug];
+    const far = s => Math.min(...works.filter(x => x.slug === s).map(x => Math.abs(x.year - w.year)))
+      + (artists[s].where === a.where ? 0 : 15) + (artists[s].movement === a.movement ? 0 : 10);
+    // An artist can be a wrong name from the first tier one of their paintings appears in. The early tiers
+    // hold few artists, so they also draw on the 25 most popular ones (fame 1 and 2).
+    const level = s => artists[s].fame <= 2 ? Math.min(tier, artists[s].first) : artists[s].first;
+    const others = shuffle(Object.keys(artists).filter(s => s !== w.slug && level(s) <= tier + 1));
+    const size = CANDIDATES[tier - 1];
+    const now = others.filter(s => level(s) >= tier), past = others.filter(s => level(s) < tier);
+    const fresh = now.slice(0, Math.max(size >> 1, size - past.length));
+    const pool = [...fresh, ...past.slice(0, size - fresh.length)]
+      .map(s => [s, far(s)]).sort((x, y) => x[1] - y[1]).map(x => x[0]);
+    // L[3] - 1 wrong names come from the k closest candidates and leave at stages 4 and 5; the rest leave
+    // at 3.
+    const L = left(), k = rule()[3], near = shuffle(pool.slice(0, k)).slice(0, L[3] - 1);
+    const set = [[w.slug, 9], ...near.map((s, i) => [s, i < L[5] - 1 ? 9 : i < L[4] - 1 ? 5 : 4]),
+      ...shuffle(pool.slice(k)).slice(0, L[0] - L[3]).map(s => [s, 3])];
+    return shuffle(set).map(([s, out]) => ({ slug: s, name: artists[s].name, out }));
+  }
+
+  // Pick the opening zoom spot. First time seeing a work uses its curated detail; revisits switch to
+  // the alternate spot (when available) or shift to a nearby angle so it doesn't start on the same patch.
+  function pickSpot(x) {
+    const clamp = v => Math.min(.88, Math.max(.12, v));
+    const jitter = (v, r) => clamp(v + (Math.random() * 2 - 1) * r);
+    if (again() && x.again) return { fx: x.again.fx, fy: x.again.fy };
+    if (!getSeen().includes(x.big)) return { fx: x.fx, fy: x.fy };
+    if (x.again && Math.random() < .65) return { fx: jitter(x.again.fx, .08), fy: jitter(x.again.fy, .08) };
+    const ang = Math.random() * Math.PI * 2, dist = .10 + Math.random() * .14;
+    return { fx: clamp(x.fx + Math.cos(ang) * dist), fy: clamp(x.fy + Math.sin(ang) * dist) };
+  }
+
+  function round() {
+    document.body.classList.add("playing");
+    stop(); w = set[n]; focus = pickSpot(w); clue = 0; prize = 100; state = "loading"; buzzed = false; pauseUntil = 0; showHud();
+    options = lineup();
+    main.innerHTML = `<div class="play round"><div><div class="view" id="view"><img id="art" class="still" alt="Painting, partly revealed"><div class="tip" id="tip" hidden></div><button class="buzz buzz-mob" id="buzzMob" type="button" title="Freeze the clock once to find the name (Space)">Pause</button></div></div>
+      <div class="side"><div class="prize"><span id="prize">100</span> <small class="unit">points</small> <small class="soon" id="soon"></small><button class="buzz buzz-desk" id="buzz" type="button" title="Freeze the clock once to find the name (Space)">Pause</button></div><div class="bar"><div id="bar"></div></div>
+      <ul class="clues" id="clues" aria-live="polite"></ul><div id="panel"></div></div></div><section class="cards" id="cards" aria-label="About the artist"></section>`;
+    $("buzz").onclick = buzz;
+    $("buzzMob").onclick = buzz;
+    size();
+    const img = $("art");
+    const ready = () => { if (state !== "loading" || $("art") !== img) return; state = "look"; panel(); size(); img.offsetWidth; img.classList.remove("still"); tip(); timer = setInterval(tick, 100); };
+    img.onload = ready;
+    img.onerror = () => { $("panel").innerHTML = `<p class="msg">This image didn't load.</p><button class="go" id="skip">Skip it</button>`; $("skip").onclick = () => finish(false); };
+    paint(); $("panel").innerHTML = "<p>Loading…</p>";
+    img.src = w.big;
+    if (set[n + 1]) new Image().src = set[n + 1].big;
+  }
+
+  // The picture widens until the whole painting shows, and stays that way. On phones the frame is as wide as the
+  // screen and takes all the height the names leave free; the painting is scaled to fit it. On larger screens the
+  // frame has the painting's own shape.
+  let fit = 1;  // scale at which the whole painting fits the frame, relative to the img element's size
+  // Clues now share the top strip on phones instead of covering the painting.
+  const strip = () => 0;
+  function size() {
+    const v = $("view"); if (!v) return;
+    const phone = innerWidth <= 760, done = state === "done", maxW = v.parentElement.clientWidth, top = v.getBoundingClientRect().top + scrollY;
+    let k = maxW / w.w, W = maxW, H;
+    if (phone) {
+      const free = innerHeight - top - (done ? $("panel").querySelector(".foot").offsetHeight : $("panel").offsetHeight) - 12;
+      H = Math.max(innerHeight * .3, free);
+      fit = Math.min(1, (H - strip()) / (w.h * k));
+      if (done || clue >= FACTS) H = Math.min(H, w.h * k * fit + strip());  // no strips above and below wide paintings
+    } else { k = Math.min(k, (done ? innerHeight * .65 : Math.max(innerHeight * .5, innerHeight - top - 24)) / w.h); W = w.w * k; H = w.h * k; fit = 1; }
+    v.style.width = W + "px"; v.style.height = H + "px";
+    const img = $("art"); img.style.width = w.w * k + "px"; img.style.height = w.h * k + "px";
+    img.classList.toggle("whole", done || clue >= FACTS);
+    zoom();
+  }
+  // Everything follows the prize, so the picture and the clock can't drift apart.
+  function zoom() {
+    const v = $("view"), img = $("art"), spent = 100 - prize, top = strip();
+    let out = state === "done" ? 1 : Math.min(1, spent / (STEP * FACTS - 3));  // 0 = closest, 1 = the whole painting
+    if (state !== "done" && calm.matches) out = Math.min(1, clue / 2);  // steps instead, for people who ask for less motion
+    const z = ZOOM * (fit / ZOOM) ** out;
+    const at = (frame, full, f) => full * z > frame ? -f * (full * z - frame) : (frame - full * z) / 2;
+    img.style.transform = `translate(${at(parseFloat(v.style.width), parseFloat(img.style.width), focus.fx)}px, ${top + at(parseFloat(v.style.height) - top, parseFloat(img.style.height), focus.fy)}px) scale(${z})`;
+  }
+  function tip() {
+    const t = $("tip"); if (!t) return;
+    t.hidden = !isNew || state !== "look" || !TIPS[clue]; t.textContent = TIPS[clue];
+    t.style.animation = "none"; t.offsetWidth; t.style.animation = "";
+  }
+  addEventListener("resize", size);
+
+  function paint() {
+    zoom();
+    const cent = Math.floor(w.year / 100) + 1, nth = cent + (cent === 21 ? "st" : "th");
+    const text = again() ? [, , , `Painted in the ${nth} century.`, `Movement: ${artists[w.slug].movement}.`] : [, , , `${w.date}. Home: ${artists[w.slug].where}.`, artists[w.slug].clue];
+    // One line for the stage, then the written clues. The block has a fixed height so the names never jump.
+    $("clues").innerHTML = `<li><b>Clue ${Math.max(1, clue - 1)} of ${LABELS.length}:</b> ${esc((again() ? VAGUE : LABELS)[Math.max(0, clue - 2)])}</li>` + text.slice(3, 5).filter((_, i) => i + 3 <= clue).map(t => `<li>${esc(t)}</li>`).join("");
+    $("clues").classList.toggle("facts", clue >= FACTS && state === "look");
+    if (clue >= FACTS && state === "look") $("clues").lastElementChild.classList.add("fresh");
+    tip(); meter();
+  }
+  function meter() { $("prize").textContent = Math.round(prize); $("bar").style.width = prize + "%";
+    const s = $("soon"), phone = innerWidth <= 760;
+    if (state !== "look") { s.textContent = ""; s.classList.remove("is-clue"); return; }
+    if (pauseUntil) { s.textContent = `Paused · ${Math.max(1, Math.ceil((pauseUntil - performance.now()) / 1000))}s`; s.classList.remove("is-clue"); return; }
+    if (phone && clue >= FACTS) {
+      const cent = Math.floor(w.year / 100) + 1, nth = cent + (cent === 21 ? "st" : "th");
+      const text = again() ? [, , , `${nth} century.`, `${artists[w.slug].movement}.`] : [, , , `${w.date} · ${artists[w.slug].where}`, artists[w.slug].clue];
+      s.textContent = text[Math.min(clue, 4)] || "";
+      s.classList.add("is-clue");
+      return;
+    }
+    s.classList.remove("is-clue");
+    const wait = Math.max(1, Math.ceil((prize - 100 + STEP * (clue + 1)) / STEP * secs(clue) + [0, 1, 2].filter(i => i > clue).reduce((a, i) => a + secs(i), 0) - 1e-6));
+    s.textContent = clue === LAST ? "No more clues" : phone ? `Next clue: ${wait}s` : `Next clue in ${wait}s`; }
+
+  function buzz() {
+    if (state !== "look" || buzzed || clue === LAST) return;
+    buzzed = true; pauseUntil = performance.now() + 3000;
+    const r = main.querySelector(".round"); if (r) r.classList.add("paused");
+    const hideBuzz = () => { ["buzz", "buzzMob"].forEach(id => { const b = $(id); if (b) b.hidden = true; }); };
+    hideBuzz();
+    meter();
+  }
+  addEventListener("keydown", e => {
+    if (e.code === "Space" && state === "look" && !buzzed && clue < LAST) { e.preventDefault(); buzz(); }
+  });
+
+  function reveal(to) {
+    clue = Math.min(LAST, to); prize = Math.min(prize, 100 - STEP * clue);
+    if (clue === LAST) { stop(); ["buzz", "buzzMob"].forEach(id => { const b = $(id); if (b) b.hidden = true; }); }
+    paint(); panel(); size();
+  }
+
+  // Runs ten times a second; browsers slow it in hidden tabs, which only helps the player.
+  function tick() {
+    if (pauseUntil) {
+      if (performance.now() < pauseUntil) { meter(); return; }
+      pauseUntil = 0;
+      const r = main.querySelector(".round"); if (r) r.classList.remove("paused");
+    }
+    prize = Math.max(100 - STEP * LAST, prize - STEP / secs(clue) / 10);
+    const c = Math.min(LAST, Math.floor((100 - prize) / STEP + 1e-6));
+    if (c > clue) reveal(c); else { meter(); zoom(); }
+  }
+
+  // Names that are out disappear and the rest close up. Taps are ignored for a moment after that, so nobody
+  // picks the wrong name because it moved under their finger.
+  function panel() {
+    const p = $("panel");
+    if (!p.querySelector(".names")) {
+      p.innerHTML = `<p class="ask"><span><b>Who painted it?</b> <span id="count"></span></span></p><div class="names">${options.map(o => `<button class="name">${esc(o.name)}</button>`).join("")}</div>`;
+      p.querySelectorAll(".name").forEach((b, i) => b.onclick = () => { if (state === "look" && performance.now() > quietUntil) finish(options[i].slug === w.slug, options[i].name, options[i].slug); });
+    }
+    let moved = false;
+    p.querySelectorAll(".name").forEach((b, i) => { const out = options[i].out <= clue; if (out && !b.hidden) moved = b.hidden = b.disabled = true; });
+    if (moved) { quietUntil = performance.now() + 500; size(); }
+    $("count").textContent = `${left()[clue]} names left.`;
+  }
+
+  function finish(ok, said, slug) {
+    stop(); state = "done"; pauseUntil = 0; addSeen(w.big);
+    const r = main.querySelector(".round"); if (r) r.classList.remove("paused");
+    if (said && !ok) addMix(w, slug);
+    const got = ok ? Math.round(prize) : 0;
+    total += got; log.push({ w, got, clue });
+    if (log.filter(l => !l.got).length > ROUNDS - NEED) settle(false);  // can no longer pass, so quitting early doesn't help
+    if (n + 1 === ROUNDS) try { localStorage.setItem(TAUGHT, "1"); } catch {}
+    if (!ok) prize = 0;
+    ["buzz", "buzzMob"].forEach(id => { const b = $(id); if (b) b.hidden = true; });
+    paint(); showHud();
+    $("clues").innerHTML = "";
+    $("panel").innerHTML = `<div class="foot"><div class="result ${ok ? "good" : "bad"}" role="status"><strong>${ok ? `Yes, +${got}.` : said ? `Not ${esc(said)}.` : "Skipped."}</strong>
+      <p>It's ${esc(artists[w.slug].name)}.</p></div>
+      <button class="go" id="next">${n + 1 < ROUNDS ? "Next painting" : "See result"}</button></div>`;
+    size(); showCards();
+    $("next").onclick = () => { n++; n < ROUNDS ? round() : end(); };
+    $("next").focus({ preventScroll: true });
+  }
+
+  // Museum-style cards, for general learning: the work's label, then the artist and the movement.
+  function showCards() {
+    const a = artists[w.slug], m = movements[a.movement];
+    const card = (title, sub, text) => `<article class="card"><h2>${esc(title)}</h2>${sub ? `<p class="sub">${esc(sub)}</p>` : ""}<p>${esc(text)}</p></article>`;
+    $("next").parentElement.insertAdjacentHTML("afterend", `<article class="card label"><h2><em>${esc(w.title)}</em></h2><p class="sub">${esc([w.date, w.made].filter(Boolean).join(" · "))}</p>
+        ${w.why ? `<p>${esc(w.why)}</p>` : ""}${w.held ? `<p>Collection: ${esc(w.held)}</p>` : ""}${w.wiki ? `<p><a href="${esc(w.wiki)}" target="_blank" rel="noopener">Read about this work</a></p>` : ""}</article>`);
+    $("cards").innerHTML = card(a.name, `${a.life} · ${a.where}`, a.about) +
+      card(`Movement: ${a.movement}`, [m.title === a.movement ? "" : m.title, m.when].filter(Boolean).join(" · "), m.text) + card("Known for", "", a.known) + card("Style", "", a.style) +
+      card("Contemporaries and influence", "", a.circle);
+  }
+
+  function end() {
+    const marks = log.map(l => !l.got ? "⬛" : l.clue < 2 ? "🟩" : l.clue < 4 ? "🟨" : "🟧").join("");
+    const best = log.reduce((a, b) => b.got > a.got ? b : a);
+    const right = log.filter(l => l.got).length, up = total >= goal() && right >= NEED, last = tier === TIERS, played = tier;
+    settle(up);
+    const prog = getProg(); prog.best[tier] = Math.max(prog.best[tier] || 0, total); setProg(prog);
+    const short = total < goal() ? `${goal() - total} points short` : `${right} of ${ROUNDS} right`;
+    const why = up ? "" : `You need ${goal()} points and at least ${NEED} of ${ROUNDS} right. ` +
+      (fell ? `That's ${MISSES} misses in a row, so clear tier ${tier - 1} again to come back. ` : prog.misses && tier === prog.open ? `Miss again and you drop to tier ${tier - 1}. ` : "");
+    const next = up && !last ? tier + 1 : fell ? tier - 1 : tier;
+    hud.textContent = `Tier ${tier} · ${total} points`;
+    main.innerHTML = `<div class="intro"><h1>${up ? (last ? "You cleared the last tier" : `Tier ${tier} cleared`) : fell ? `Down to tier ${tier - 1}` : short}</h1>
+      <p>${marks}<br>${total} points. ${why}${best.got ? `Best call: ${esc(artists[best.w.slug].name)}, for ${best.got}.` : "The next three will be different."}</p>
+      <button class="go" id="again">${next === tier ? `Play tier ${tier} again` : `Go to tier ${next}`}</button>${studioButton()}<button class="go alt" id="home">Choose a tier</button><button class="go alt" id="share">Copy result</button></div>`;
+    $("again").onclick = () => { tier = next; begin(); };
+    $("home").onclick = intro;
+    if ($("studio")) $("studio").onclick = () => { tier = next; studio(); };
+    $("share").onclick = async e => {
+      try { await navigator.clipboard.writeText(`Name That Painter, tier ${played}: ${total} points\n${marks}`); e.target.textContent = "Copied"; }
+      catch { e.target.textContent = "Couldn't copy"; }
+    };
+  }
+
+  // The Studio: practice on the player's own mix-ups, with no clock, no points and no effect on tiers.
+  // Each mix-up is { a: the painter, b: the wrong name chosen, big: the painting missed }.
+  const MIX = TRY ? "painter_try_mix_v1" : "painter_mix_v1";
+  const STUDY = 3;  // painters per visit
+  function getMix() { try { return (JSON.parse(localStorage.getItem(MIX)) || []).filter(m => artists[m.a] && artists[m.b]); } catch { return []; } }
+  function setMix(l) { try { localStorage.setItem(MIX, JSON.stringify(l.slice(0, 30))); } catch {} }
+  function addMix(x, b) { setMix([{ a: x.slug, b, big: x.big }, ...getMix().filter(m => m.a !== x.slug)]); }
+  function studioButton(cls = "") {
+    const k = getMix().length;
+    return k ? `<button class="go alt ${cls}" id="studio">The Studio: ${k === 1 ? "1 painter" : k + " painters"} to revisit</button>` : "";
+  }
+
+  // Another painting by this artist. Ones the player has met, or has passed the tier of, come first, so practice
+  // rarely gives away a painting still to come. Whatever is shown counts as seen, so tiers deal it last.
+  function another(slug, not) {
+    const seen = getSeen(), open = getProg().open;
+    const cost = x => seen.includes(x.big) ? 0 : x.tier < open ? 1 : 2;
+    return shuffle(works.filter(x => x.slug === slug && !not.includes(x.big))).sort((x, y) => cost(x) - cost(y))[0];
+  }
+
+  // First every pair side by side, then each painter again from a detail, so the two looks are spread apart.
+  function studio() {
+    stop(); state = "studio"; document.body.classList.add("playing");
+    const mix = getMix().slice(0, STUDY), used = mix.map(m => m.big), take = (s, spare) => { const x = another(s, used) || spare; used.push(x.big); return x; };
+    const missed = m => works.find(x => x.big === m.big) || works.find(x => x.slug === m.a);
+    const pairs = mix.map(m => ({ m, kind: pair, a: take(m.a, missed(m)), b: take(m.b, works.find(x => x.slug === m.b)) }));
+    const steps = [...pairs, ...shuffle(mix.map(m => ({ m, kind: detail, a: take(m.a, missed(m)) })))], known = [];
+    let i = 0;
+    const show = () => {
+      if (i === steps.length) return leave(known, mix);
+      const s = steps[i]; hud.textContent = `The Studio · ${i + 1} of ${steps.length}`; scrollTo(0, 0);
+      s.kind(s, ok => { if (ok && s.kind === detail) known.push(s.m.a); });
+      const b = document.createElement("button"); b.className = "leave"; b.textContent = "Leave the Studio"; b.onclick = intro; main.firstElementChild.append(b);
+    };
+    const next = () => { i++; show(); };
+    const foot = (ok, html) => { $("foot").innerHTML = `<div class="foot"><div class="result ${ok ? "good" : "bad"}" role="status">${html}</div><button class="go" id="next">${i + 1 < steps.length ? "Next" : "Finish"}</button></div>`; $("next").onclick = next; $("next").focus({ preventScroll: true }); };
+    const styleCard = s => `<article class="card"><h2>${esc(artists[s].name)}</h2><p class="sub">${esc(artists[s].life)} · ${esc(artists[s].movement)}</p><p>${esc(artists[s].style)}</p></article>`;
+
+    function pair(s, done) {
+      const ask = shuffle([s.a, s.b]), want = shuffle([s.a, s.b])[0], N = x => esc(artists[x.slug].name);
+      main.innerHTML = `<div class="studio"><h1>One of these is by ${N(s.a)}, the other by ${N(s.b)}.<br><b>Which is by ${N(want)}?</b></h1>
+        <div class="pair" id="pair">${ask.map((x, k) => `<button class="pick" aria-label="Painting ${k + 1}"><img alt="" src="${esc(x.big)}"><span hidden></span></button>`).join("")}</div><div id="foot"></div><section class="cards two" id="cards"></section></div>`;
+      const fit = () => {
+        const box = $("pair"); if (!box || box.firstElementChild.firstElementChild.src.indexOf(ask[0].big) < 0) return removeEventListener("resize", fit);
+        const phone = innerWidth <= 760, stack = phone && ask.some(x => x.w > x.h), W = box.clientWidth; box.classList.toggle("stack", stack);
+        const maxW = stack ? W : (W - 20) / 2, maxH = innerHeight * (stack ? .34 : .58);
+        box.querySelectorAll("img").forEach((im, k) => { const z = Math.min(maxW / ask[k].w, maxH / ask[k].h); im.style.width = ask[k].w * z + "px"; im.style.height = ask[k].h * z + "px"; im.nextElementSibling.style.maxWidth = Math.max(ask[k].w * z, 150) + "px"; });
+      };
+      fit(); addEventListener("resize", fit);
+      const btn = main.querySelectorAll(".pick");
+      btn.forEach((b, k) => b.onclick = () => {
+        const ok = ask[k] === want; ask.forEach(x => addSeen(x.big));
+        btn.forEach((c, j) => { c.disabled = true; c.classList.toggle("is", ask[j] === want); const t = c.querySelector("span"); t.hidden = false; t.innerHTML = `<b>${N(ask[j])}</b><br><em>${esc(ask[j].title)}</em>, ${esc(ask[j].date)}`; });
+        foot(ok, ok ? `<strong>Yes, that's ${N(want)}.</strong>` : `<strong>That one is by ${N(ask[k])}.</strong>`);
+        $("cards").innerHTML = styleCard(s.a.slug) + styleCard(s.b.slug); done(ok);
+      });
+    }
+
+    function detail(s, done) {
+      const x = s.a, a = artists[x.slug], Z = [ZOOM, 3.2, 1.6, 1], hints = [`${x.date}. Home: ${a.where}.`, a.clue];
+      const near = shuffle(Object.keys(artists).filter(k => k !== x.slug && k !== s.m.b && artists[k].first <= Math.max(tier, a.first) + 1)
+        .map(k => [k, (artists[k].movement === a.movement ? 0 : 20) + (artists[k].where === a.where ? 0 : 15) + Math.abs(parseInt(artists[k].life.replace(/\D*/, "")) - parseInt(a.life.replace(/\D*/, "")))])
+        .sort((p, q) => p[1] - q[1]).slice(0, 6)).slice(0, 2).map(k => k[0]);
+      const opts = shuffle([x.slug, s.m.b, ...near]); let lvl = 0, given = 0, tries = 0, over = false;
+      main.innerHTML = `<div class="studio"><div class="play"><div><div class="view slow" id="study"><img alt="Detail of a painting" src="${esc(x.big)}"></div></div>
+        <div class="side"><p class="ask" id="ask"><b>Who painted it?</b> <span>Take your time.</span></p><ul class="clues" id="clues" aria-live="polite"></ul><div id="foot"><div class="names">${opts.map(k => `<button class="name">${esc(artists[k].name)}</button>`).join("")}</div>
+        <p class="msg" id="msg" role="status"></p><div class="hints"><button class="go alt" id="wide">Widen the view</button><button class="go alt" id="hint">Give me a clue</button></div></div></div></div><section class="cards two" id="cards"></section></div>`;
+      const v = $("study"), im = v.firstElementChild;
+      const fit = () => {
+        if ($("study") !== v) return removeEventListener("resize", fit);
+        const phone = innerWidth <= 760, W = v.parentElement.clientWidth, k = phone ? W / x.w : Math.min(W / x.w, innerHeight * .7 / x.h), z = Z[lvl];
+        const fw = x.w * k, fh = x.h * k, H = phone && !over ? Math.min(fh * z, innerHeight * .46) : fh, drag = z === 1 && H < fh;
+        v.style.width = fw + "px"; v.style.height = H + "px"; im.style.width = fw + "px"; im.style.height = fh + "px";
+        im.style.transform = `translate(${-x.fx * (fw * z - fw)}px, ${drag ? 0 : -x.fy * Math.max(0, fh * z - H)}px) scale(${z})`;
+        // A tall painting stays in its frame on phones, so the names stay in reach; a finger moves it.
+        v.style.overflowY = drag ? "auto" : ""; v.scrollTop = drag ? x.fy * (fh - H) : 0;
+      };
+      fit(); addEventListener("resize", fit);
+      $("wide").onclick = () => { lvl++; fit(); if (lvl === Z.length - 1) $("wide").disabled = true; };
+      $("hint").onclick = () => { $("clues").insertAdjacentHTML("beforeend", `<li class="fresh">${esc(hints[given++])}</li>`); if (given === hints.length) $("hint").disabled = true; };
+      main.querySelectorAll(".name").forEach((b, k) => b.onclick = () => {
+        if (over) return; tries++;
+        if (opts[k] !== x.slug) { b.hidden = true; $("msg").textContent = `Not ${artists[opts[k]].name}. Look again.`; if (lvl < Z.length - 1) $("wide").click(); return; }
+        over = true; lvl = Z.length - 1; fit(); addSeen(x.big); $("clues").innerHTML = ""; $("ask").remove(); scrollTo(0, 0);
+        foot(true, `<strong>Yes, ${esc(a.name)}.</strong><p><em>${esc(x.title)}</em>, ${esc(x.date)}</p>`);
+        $("cards").innerHTML = styleCard(x.slug) + `<article class="card"><h2>Known for</h2><p>${esc(a.known)}</p></article>`; done(tries === 1);
+      });
+    }
+    show();
+  }
+
+  // A painter named at the first try leaves the list; the others stay for another visit.
+  function leave(known, mix) {
+    setMix(getMix().filter(m => !known.includes(m.a)));
+    const names = l => l.map(k => esc(artists[k].name)).join(l.length === 2 ? " and " : ", "), stay = mix.map(m => m.a).filter(k => !known.includes(k));
+    hud.textContent = "The Studio";
+    main.innerHTML = `<div class="intro"><h1>${known.length ? "Nicely done" : "Worth another look"}</h1><p>${known.length ? `You knew ${names(known)} at the first try. ` : ""}${stay.length ? `You can look at ${names(stay)} again next time.` : ""}</p>
+      <button class="go" id="again">Play tier ${tier}</button>${studioButton()}<button class="go alt" id="home">Choose a tier</button></div>`;
+    $("again").onclick = begin; $("home").onclick = intro; if ($("studio")) $("studio").onclick = studio;
+  }
+
+  intro();
+})();
+</script>
+</body>
+</html>
