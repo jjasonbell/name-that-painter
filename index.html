@@ -213,7 +213,7 @@
   function deal() {
     const seen = getSeen(), here = shuffle(works.filter(x => (again() ? x.again?.tier : x.tier) === tier)), out = [];
     const seenSet = new Set(seen), hereIds = new Set(here.map(x => x.big));
-    const last = new Set(seen.filter(id => hereIds.has(id)).slice(-ROUNDS));
+    const last = new Set(seen.filter(id => hereIds.has(id)).slice(-ROUNDS * 2));  // avoid the last 6 played in this tier
     const order = [
       ...here.filter(x => !seenSet.has(x.big)),
       ...here.filter(x => seenSet.has(x.big) && !last.has(x.big)),
