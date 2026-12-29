@@ -125,17 +125,19 @@
   const showHud = () => hud.textContent = `Tier ${tier} · ${n + 1} of ${ROUNDS} · ${total} of ${goal()} points`;
 
   // The highest open tier, the best score in each, and failed tries in a row at the highest one.
-  const PROG = "painter_tiers_v5";
+  // ?tier=31 opens every tier and starts at 31, for trying things out; it never touches real progress.
+  const TRY = Math.min(TIERS, Math.max(0, new URLSearchParams(location.search).get("tier") | 0));
+  const PROG = TRY ? "painter_try_v1" : "painter_tiers_v5";
   // Where players of the 20-tier and 16-tier versions pick up.
   const OLD = { painter_tiers_v4: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 16, 18, 20, 22, 24, 26, 28], painter_tiers_v3: [1, 2, 3, 4, 5, 7, 8, 10, 12, 14, 16, 18, 21, 23, 26, 28] };
-  const getProg = () => { let p; try { p = JSON.parse(localStorage.getItem(PROG)); for (const k in OLD) { const q = !p && JSON.parse(localStorage.getItem(k)); if (q) p = { open: OLD[k][q.open - 1] }; } } catch {} return { open: Math.min(TIERS, Math.max(1, p?.open | 0)), best: p?.best || {}, misses: p?.misses | 0 }; };
+  const getProg = () => { let p; try { p = JSON.parse(localStorage.getItem(PROG)); if (TRY) p = { ...p, open: TIERS, misses: 0 }; for (const k in OLD) { const q = !p && JSON.parse(localStorage.getItem(k)); if (q) p = { open: OLD[k][q.open - 1] }; } } catch {} return { open: Math.min(TIERS, Math.max(1, p?.open | 0)), best: p?.best || {}, misses: p?.misses | 0 }; };
   const setProg = p => { try { localStorage.setItem(PROG, JSON.stringify(p)); } catch {} };
 
   // Record a pass or a fail once per try. Only the highest open tier counts; replaying earlier ones is free practice.
   function settle(up) {
     if (settled) return; settled = true;
     const prog = getProg();
-    if (tier === prog.open) {
+    if (tier === prog.open && !TRY) {
       if (up) { prog.open = Math.min(TIERS, tier + 1); prog.misses = 0; }
       else if (tier > 1 && ++prog.misses >= MISSES) { prog.open = tier - 1; prog.misses = 0; fell = true; }
     }
@@ -149,7 +151,7 @@
 
   function intro() {
     document.body.classList.remove("playing");
-    stop(); const prog = getProg(); tier = prog.open; hud.textContent = `Tier ${tier} of ${TIERS}`;
+    stop(); const prog = getProg(); tier = TRY || prog.open; hud.textContent = `Tier ${tier} of ${TIERS}`;
     main.innerHTML = `<div class="intro"><h1>How little do you need to see?</h1>
       <p>You see a tiny detail. Name the painter. New clues appear every few seconds: the view widens, facts show up and wrong names drop out, but the prize falls from 100 points. You get one guess per painting.</p>
       <p>To pass tier <span id="which"></span>, score <span id="goal"></span> points and get at least ${NEED} of ${ROUNDS} paintings right. Miss twice in a row and you drop down a tier.<span id="extra"></span></p>
